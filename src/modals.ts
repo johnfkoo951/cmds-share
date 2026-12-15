@@ -4,7 +4,8 @@ import {
 	Setting,
 	FuzzySuggestModal,
 } from 'obsidian';
-import { CMDSShareSettings, SharedNote, PROVIDER_DISPLAY_NAMES } from './types';
+import { CMDSShareSettings, SharedNote, EXPIRATION_OPTIONS, PROVIDER_DISPLAY_NAMES } from './types';
+import { ShareDefaults, protectionWarning } from './share-policy';
 
 export interface ShareOptionsResponse {
 	action: 'share' | 'cancel';
@@ -28,13 +29,13 @@ export class ShareOptionsModal extends Modal {
 	private baseViews?: BaseViewChoice;
 	private shareBtn?: HTMLButtonElement;
 
-	constructor(app: App, settings: CMDSShareSettings, baseViews?: BaseViewChoice) {
+	constructor(app: App, settings: CMDSShareSettings, private defaults: ShareDefaults, private updating: boolean, baseViews?: BaseViewChoice) {
 		super(app);
 		this.settings = settings;
 		this.baseViews = baseViews;
 		if (baseViews) this.response.baseViews = [...baseViews.selected];
-		this.response.encrypted = settings.encryptionMode === 'always';
-		this.response.expiration = settings.defaultExpiration;
+		this.response.encrypted = defaults.encrypted;
+		this.response.expiration = updating ? (defaults.expiresAt != null ? 'keep' : '') : settings.defaultExpiration;
 	}
 
 	onOpen(): void {
@@ -42,7 +43,7 @@ export class ShareOptionsModal extends Modal {
 		contentEl.empty();
 		contentEl.addClass('cmds-share-options-modal');
 
-		contentEl.createEl('h2', { text: 'Share Note' });
+		contentEl.createEl('h2', { text: this.updating ? 'Update shared page' : 'Share note' });
 
 		const providerName = PROVIDER_DISPLAY_NAMES[this.settings.activeProvider];
 		contentEl.createEl('p', { 
@@ -52,29 +53,50 @@ export class ShareOptionsModal extends Modal {
 
 		new Setting(contentEl)
 			.setName('Encrypt note')
-			.setDesc('End-to-end encryption - only people with the link can read')
+			.setDesc('Encrypt the body and Markdown, not the title or separate assets. Each encrypted update needs a new full link.')
 			.addToggle(toggle => toggle
 				.setValue(this.response.encrypted || false)
 				.onChange(value => {
 					this.response.encrypted = value;
+					refreshWarning();
 				}));
 
 		const serverExpiry = this.settings.activeProvider === 'cloud' || this.settings.activeProvider === 'convex';
 		new Setting(contentEl)
 			.setName('Expiration')
 			.setDesc(serverExpiry
-				? 'Auto-delete after this time'
+				? 'The server controls access after expiration.'
 				: 'The page hides its content after this time. The file itself stays in your repo/storage — delete the share to remove it.')
-			.addDropdown(dropdown => dropdown
-				.addOption('', 'Never')
-				.addOption('1 hour', '1 hour')
-				.addOption('1 day', '1 day')
-				.addOption('7 days', '7 days')
-				.addOption('30 days', '30 days')
-				.setValue(this.response.expiration || '')
-				.onChange(value => {
+			.addDropdown(dropdown => {
+				if (this.defaults.expiresAt != null) {
+					dropdown.addOption('keep', `Keep: ${new Date(this.defaults.expiresAt).toLocaleString()}`);
+				}
+				for (const opt of EXPIRATION_OPTIONS) dropdown.addOption(opt.value, opt.label);
+				dropdown.setValue(this.response.expiration ?? '').onChange(value => {
 					this.response.expiration = value;
-				}));
+					refreshWarning();
+				});
+			});
+
+		const warning = contentEl.createDiv({ cls: 'cmds-share-warning' });
+		const confirmation = new Setting(contentEl).setName('I understand and want to publish with these settings');
+		const check = confirmation.controlEl.createEl('input', { type: 'checkbox' });
+		check.setAttr('aria-label', 'Confirm sharing changes');
+		const refreshButton = () => {
+			if (this.shareBtn) this.shareBtn.disabled = (!!this.baseViews?.names.length && this.response.baseViews?.length === 0)
+				|| (!confirmation.settingEl.hidden && !check.checked)
+				|| (this.response.expiration === 'keep' && (this.defaults.expiresAt ?? 0) <= Date.now());
+		};
+		const refreshWarning = () => {
+			const message = protectionWarning(this.defaults, !!this.response.encrypted, this.response.expiration ?? '');
+			const expired = this.response.expiration === 'keep' && (this.defaults.expiresAt ?? 0) <= Date.now();
+			warning.setText(expired ? `${message} Choose a new expiration to continue.` : message);
+			warning.hidden = !message && !expired;
+			confirmation.settingEl.hidden = !message || expired;
+			check.checked = false;
+			refreshButton();
+		};
+		check.addEventListener('change', refreshButton);
 
 		if (this.baseViews && this.baseViews.names.length > 1) {
 			new Setting(contentEl)
@@ -91,7 +113,7 @@ export class ShareOptionsModal extends Modal {
 							const set = new Set(this.response.baseViews ?? []);
 							if (value) set.add(i); else set.delete(i);
 							this.response.baseViews = [...set].sort((a, b) => a - b);
-							if (this.shareBtn) this.shareBtn.disabled = set.size === 0;
+							refreshButton();
 						}));
 			});
 		}
@@ -106,6 +128,7 @@ export class ShareOptionsModal extends Modal {
 
 		const shareBtn = buttonContainer.createEl('button', { text: 'Share', cls: 'mod-cta' });
 		this.shareBtn = shareBtn;
+		refreshWarning();
 		shareBtn.addEventListener('click', () => {
 			this.response.action = 'share';
 			this.close();

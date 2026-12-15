@@ -48,6 +48,7 @@ export class CMSView extends ItemView {
 	private listEl: HTMLElement | null = null;
 	private chipsEl: HTMLElement | null = null;
 	private remote: RemoteNoteMeta[] | null = null;
+	private registry = new Map<string, RemoteNoteMeta>();
 
 	constructor(leaf: WorkspaceLeaf, plugin: CMDSSharePlugin) {
 		super(leaf);
@@ -101,21 +102,66 @@ export class CMSView extends ItemView {
 
 		// pull server registry first so view counts / revocation are current
 		this.remote = await this.plugin.reconcileSharedNotes();
+		this.registry = new Map(this.remote?.map(r => [r.shortId, r]));
 
 		container.empty();
 		const notes = this.plugin.getSharedNotes();
 
 		this.renderHeader(container);
 		this.renderStats(container, this.calculateStats(notes));
+		this.renderAttention(container, notes);
 		this.renderToolbar(container);
 		this.listEl = container.createDiv({ cls: 'cmds-cms-list' });
 		this.renderList();
 
 		if (this.remote) {
-			const localIds = new Set(notes.map(n => n.shortId));
+			const localIds = new Set(notes.filter(n => n.provider === this.plugin.settings.activeProvider).map(n => n.shortId));
+			for (const value of this.plugin.incompleteShares.values()) {
+				const id = (value as Partial<SharedNote> | null)?.shortId;
+				if (typeof id === 'string') localIds.add(id);
+			}
 			const orphans = this.remote.filter(r => !localIds.has(r.shortId));
 			if (orphans.length > 0) this.renderOrphans(container, orphans);
 		}
+	}
+
+	/** Read-only diagnostics. Never treat a missing server row as a deletion. */
+	private renderAttention(container: HTMLElement, notes: SharedNote[]): void {
+		const issues: string[] = [];
+		for (const path of this.plugin.incompleteShares.keys()) {
+			issues.push(`${path}: incomplete record preserved. Check the original link before publishing again.`);
+		}
+		const settings = this.plugin.settings;
+		if (!this.remote && this.plugin.api.getActiveProvider()?.list) issues.push('Server verification unavailable. Showing saved data.');
+		for (const note of notes) {
+			const file = this.app.vault.getAbstractFileByPath(note.filePath);
+			const fm = file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
+			const reasons: string[] = [];
+			if (!file) reasons.push('source missing');
+			if (fm?.[settings.linkField] && fm[settings.linkField] !== note.url) reasons.push('link differs');
+			const flag = fm?.[settings.encryptedField];
+			if (typeof flag === 'boolean' && flag !== note.encrypted) reasons.push('encryption differs');
+			const expiry = fm?.[settings.expiresField];
+			if (typeof expiry === 'string' && Date.parse(expiry) !== note.expiresAt) reasons.push('expiration differs');
+			if (this.remote && note.provider === settings.activeProvider) {
+				const r = this.registry.get(note.shortId);
+				if (!r) reasons.push('not in server list');
+				else if (reasons.length || r.encrypted !== note.encrypted || r.expiresAt !== note.expiresAt) {
+					reasons.push(`server: ${r.encrypted ? 'encrypted' : 'not encrypted'}, ${r.revoked ? 'revoked' : r.expiresAt ? new Date(r.expiresAt).toLocaleString() : 'no expiration'}`);
+				}
+			}
+			if (reasons.length) {
+				const text = `${note.filePath}: ${reasons.join(' · ')}`;
+				const server = this.serverRecord(note);
+				if (flag === true && server && !server.encrypted && !server.revoked && (!server.expiresAt || server.expiresAt > Date.now())) {
+					issues.unshift(`Check encryption: ${text}`);
+				} else issues.push(text);
+			}
+		}
+		if (!issues.length) return;
+		const section = container.createEl('details', { cls: 'cmds-cms-orphans' });
+		section.createEl('summary', { text: `Needs attention · ${issues.length}`, cls: 'cmds-share-warning' });
+		for (const text of issues) section.createDiv({ text, cls: 'cmds-cms-orphan' });
 	}
 
 	// ── header ──────────────────────────────────────────────
@@ -156,7 +202,7 @@ export class CMSView extends ItemView {
 		return {
 			totalNotes: notes.length,
 			publishedNotes: notes.filter(n => this.isLive(n)).length,
-			encryptedNotes: notes.filter(n => n.encrypted).length,
+			encryptedNotes: notes.filter(n => this.protection(n).encrypted).length,
 			totalViews: notes.reduce((sum, n) => sum + (n.viewCount || 0), 0),
 			byProvider,
 		};
@@ -230,17 +276,27 @@ export class CMSView extends ItemView {
 		}
 	}
 
+	private serverRecord(note: SharedNote): RemoteNoteMeta | undefined {
+		return note.provider === this.plugin.settings.activeProvider ? this.registry.get(note.shortId) : undefined;
+	}
+
+	/** Use verified flags for display only. Keep the local URL/key and record intact. */
+	private protection(note: SharedNote): RemoteNoteMeta | SharedNote {
+		return this.serverRecord(note) ?? note;
+	}
+
 	private isLive(n: SharedNote): boolean {
-		return !n.revoked && n.status === 'published' && !(n.expiresAt && n.expiresAt < Date.now());
+		return this.stateOf(n).key === 'live';
 	}
 
 	private matchesFilter(n: SharedNote, filter: Filter): boolean {
+		const { encrypted, expiresAt } = this.protection(n);
 		switch (filter) {
 			case 'all': return true;
 			case 'live': return this.isLive(n);
-			case 'encrypted': return n.encrypted;
-			case 'expiring': return !!n.expiresAt && n.expiresAt > Date.now() && n.expiresAt - Date.now() < 7 * DAY;
-			case 'inactive': return !this.isLive(n);
+			case 'encrypted': return encrypted;
+			case 'expiring': return this.isLive(n) && !!expiresAt && expiresAt > Date.now() && expiresAt - Date.now() < 7 * DAY;
+			case 'inactive': return !this.isLive(n) && this.stateOf(n).key !== 'unknown';
 		}
 	}
 
@@ -300,7 +356,8 @@ export class CMSView extends ItemView {
 
 		const icon = card.createDiv({ cls: `cmds-cms-kind kind-${kind}` });
 		setIcon(icon, KIND_ICONS[kind]);
-		if (note.encrypted) {
+		const { encrypted, expiresAt } = this.protection(note);
+		if (encrypted) {
 			const lock = icon.createDiv({ cls: 'cmds-cms-kind-lock' });
 			setIcon(lock, 'lock');
 		}
@@ -325,9 +382,9 @@ export class CMSView extends ItemView {
 		this.metaItem(meta, PROVIDER_ICONS[note.provider], PROVIDER_DISPLAY_NAMES[note.provider].replace(/\s*\(.*\)$/, ''));
 		this.metaItem(meta, 'clock', relativeTime(note.updatedAt), new Date(note.updatedAt).toLocaleString());
 		if (note.viewCount !== undefined) this.metaItem(meta, 'eye', `${compactNumber(note.viewCount)} views`);
-		if (note.expiresAt) {
-			const expiry = this.metaItem(meta, 'hourglass', expiresLabel(note.expiresAt), new Date(note.expiresAt).toLocaleString());
-			if (note.expiresAt > Date.now() && note.expiresAt - Date.now() < 7 * DAY) expiry.addClass('is-warn');
+		if (expiresAt) {
+			const expiry = this.metaItem(meta, 'hourglass', expiresLabel(expiresAt), new Date(expiresAt).toLocaleString());
+			if (expiresAt > Date.now() && expiresAt - Date.now() < 7 * DAY) expiry.addClass('is-warn');
 		}
 
 		const url = body.createDiv({ cls: 'cmds-cms-card-url' });
@@ -348,6 +405,13 @@ export class CMSView extends ItemView {
 	}
 
 	private stateOf(note: SharedNote): { key: string; label: string } {
+		if (this.remote && note.provider === this.plugin.settings.activeProvider) {
+			const r = this.serverRecord(note);
+			if (!r) return { key: 'unknown', label: 'Not listed' };
+			if (r.revoked) return { key: 'revoked', label: 'Revoked' };
+			if (r.expiresAt && r.expiresAt <= Date.now()) return { key: 'expired', label: 'Expired' };
+			return { key: 'live', label: 'Live' };
+		}
 		if (note.revoked) return { key: 'revoked', label: 'Revoked' };
 		if (note.status === 'expired' || (note.expiresAt && note.expiresAt < Date.now())) return { key: 'expired', label: 'Expired' };
 		if (note.status === 'archived') return { key: 'archived', label: 'Archived' };
@@ -474,7 +538,7 @@ export class CMSView extends ItemView {
 				}
 			}));
 
-		if (note.provider === 'cloud') {
+		if (note.provider === 'cloud' && this.plugin.settings.activeProvider === note.provider) {
 			menu.addItem(item => item
 				.setTitle(note.revoked ? 'Restore access' : 'Revoke access')
 				.setIcon(note.revoked ? 'eye' : 'eye-off')

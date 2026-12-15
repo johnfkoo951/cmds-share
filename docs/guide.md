@@ -2,7 +2,7 @@
 Publish a note as a readable web page, then manage it according to the capabilities of the host you chose.
 
 ## Status and prerequisites
-This guide covers **2.2.0**, verified against local source and public release metadata on **2026-10-01**. Release 2.2.0 has `main.js`, `manifest.json`, and `styles.css`; CMDS Share is in the Community Plugins registry. The registry explicitly says it has not been manually reviewed by Obsidian staff.
+This guide covers **2.5.7**. Manual installation requires `main.js`, `manifest.json`, and `styles.css`.
 - Obsidian **1.7.2+**. The manifest allows desktop and mobile; this documentation pass did not run a mobile acceptance test.
 - Internet access and an account/token for your selected host. The default is **GitHub Pages**, not the managed CMDSPACE server.
 - Permission to publish the note, its original Markdown, images, metadata, and theme assets. Prepare a separate non-sensitive example first.
@@ -10,7 +10,7 @@ This guide covers **2.2.0**, verified against local source and public release me
 
 ## Install
 Use **Settings → Community plugins → Browse → CMDS Share → Install → Enable**. Review Obsidian's community-plugin notice first.
-Alternatively, download the three files from [release 2.2.0](https://github.com/johnfkoo951/cmds-share/releases/tag/2.2.0), place them in `<vault>/.obsidian/plugins/cmds-share/`, reload Obsidian, and enable the plugin. Keep an existing `data.json` private and intact.
+Alternatively, download the three files from [latest release](https://github.com/johnfkoo951/cmds-share/releases/latest), place them in `<vault>/.obsidian/plugins/cmds-share/`, reload Obsidian, and enable the plugin. Keep an existing `data.json` private and intact.
 
 ## Choose the host before sharing
 A backend is the service that receives and serves your published note. Selecting a backend does not create an account or guarantee its optional capabilities.
@@ -56,6 +56,13 @@ Open Ctrl/Cmd+P and search by CMDS Share. Some actions appear only when a releva
 | Browse all shared notes | Browse shares known to the plugin |
 
 Use the CMS to inspect, re-share, or delete entries. Governance-host revocation keeps the stored file but serves a tombstone (HTTP 410), whereas deletion removes the registry entry and stored note. Restore is governance-specific. Neither revocation nor deletion can retrieve copies already downloaded by recipients or purge every cache/history.
+
+## Before updating a share
+For new shares, **Auto** follows the note's encryption flag. Updates keep protection and the absolute deadline instead of restarting a timer. If records conflict, encryption and the earlier deadline take precedence. Choose a new expiration explicitly for an expired link. Removing encryption or changing an existing deadline requires confirmation. **Encrypted updates generate a new key: send the entire new link again.** The title and separately uploaded assets remain outside encryption.
+
+Open **Needs attention** in the CMS to review incomplete records and inconsistent note or server metadata. Absence from the server list is not proof of deletion. Updating the plugin does not republish or revoke existing links. Switch back to the original destination to update a share.
+
+**Remove backlinks** restricts the graph to direct body links and tags. Even with **Remove frontmatter** off, only properties shown on the page are included in the Markdown download. Close a leading `---` YAML block before sharing.
 
 ## Settings reference
 

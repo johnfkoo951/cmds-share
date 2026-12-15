@@ -1,9 +1,9 @@
-import { TFile, MarkdownView, App, Component, MarkdownRenderer, getAllTags, getFrontMatterInfo, parseYaml, setIcon, requestUrl } from 'obsidian';
+import { TFile, MarkdownView, App, Component, MarkdownRenderer, parseYaml, stringifyYaml, setIcon, requestUrl } from 'obsidian';
 import { CMDSShareSettings, SharedNote, ShareResult, ShareKind, ServerProviderType, NoteGraphData, NoteTemplateData, ThemePalette } from './types';
 import { createServerProvider, ServerProvider, ShareMeta, RemoteNoteMeta, GitHubProvider, GitHubSetupResult } from './providers';
 import { encryptString, generateShortId, sha1 } from './crypto';
 import { generateNoteHtml, PALETTES } from './template';
-import { renderPropertiesBlock } from './properties';
+import { publicProperties, renderPropertiesBlock, splitNote } from './properties';
 import { detectShareKind, renderBase, renderCanvas, renderExcalidraw } from './renderers';
 import { ThemeSnapshotStore, currentThemeName, extractObsidianPalette } from './theme-snapshot';
 
@@ -32,6 +32,7 @@ const CALLOUT_ICONS: Record<string, string> = {
 
 export interface ShareOptions {
 	encrypted?: boolean;
+	confirmedPlaintext?: boolean;
 	expiresAt?: number;
 	/** Bases only: indexes of the views to publish (all when omitted). */
 	baseViews?: number[];
@@ -108,10 +109,28 @@ export class ShareApiService {
 		try {
 			const shortId = reuseShortId || generateShortId(8);
 			// The share modal's toggle wins; settings/frontmatter are the fallback.
-			const shouldEncrypt = options.encrypted ?? this.shouldEncrypt(file, app);
+			let shouldEncrypt = options.encrypted ?? this.shouldEncrypt(file, app);
 
 			const kind = detectShareKind(file, app) ?? 'note';
-			const rendered = await this.renderByKind(kind, file, content, app, options.baseViews);
+			const { body, yaml } = kind === 'note' ? splitNote(content) : { body: content, yaml: undefined };
+			const s = this.settings;
+			let properties: Record<string, unknown> = {};
+			if (yaml) {
+				let parsed: unknown;
+				try { parsed = parseYaml(yaml); }
+				catch { return { success: false, error: 'Check the YAML properties before sharing.' }; }
+				// The metadata cache can lag behind an edit. Never silently ignore a fresh flag.
+				if (s.encryptionMode === 'auto' && (parsed as Record<string, unknown> | null)?.[s.encryptedField] === true) {
+					if (options.encrypted === false && !options.confirmedPlaintext) {
+						return { success: false, error: 'Encryption is enabled in the note. Reopen the share window.' };
+					}
+					if (options.encrypted === undefined) shouldEncrypt = true;
+				}
+				if (s.propertiesView !== 'hidden') {
+					properties = publicProperties(parsed, [s.shareField, s.linkField, s.encryptedField, s.expiresField, ...s.hiddenProperties.split(',')]);
+				}
+			}
+			const rendered = await this.renderByKind(kind, file, body, app, options.baseViews);
 			let htmlContent = rendered.html;
 
 			// Assets are uploaded before encryption so encrypted notes keep working
@@ -120,27 +139,19 @@ export class ShareApiService {
 			htmlContent = await this.uploadInlineAssets(htmlContent, file, app);
 			htmlContent = await this.externalizeDataFonts(htmlContent);
 
-			const description = rendered.description ?? this.extractDescription(content);
-			const lang = detectLang(shouldEncrypt || kind !== 'note' ? `${title} ${description}` : `${title} ${content.slice(0, 2000)}`);
+			const description = rendered.description ?? this.extractDescription(body);
+			const lang = detectLang(shouldEncrypt || kind !== 'note' ? `${title} ${description}` : `${title} ${body.slice(0, 2000)}`);
 
-			// Part of the note HTML, so encrypted shares encrypt it along with the body.
-			if (kind === 'note') {
-				htmlContent = this.propertiesBlock(content, lang) + htmlContent;
-			}
-
-			// Raw markdown travels with the page so viewers can copy/download the
-			// source. Honors removeFrontmatter — frontmatter may hold private keys.
-			// Drawings/canvases/bases have no meaningful markdown source.
+			// Never copy raw YAML (including the previous link/key) into the download.
 			let mdSource: string | undefined;
 			if (kind === 'note') {
-				mdSource = content;
-				if (this.settings.removeFrontmatter) {
-					mdSource = mdSource.replace(/^---\n[\s\S]*?\n---\n?/, '');
-				}
+				htmlContent = renderPropertiesBlock(properties, { view: s.propertiesView, lang }) + htmlContent;
+				mdSource = !s.removeFrontmatter && Object.keys(properties).length
+					? `---\n${stringifyYaml(properties).trimEnd()}\n---\n${body}` : body;
 			}
 
 			const showTitle = this.settings.showTitleHeading
-				&& !(kind === 'note' && this.settings.skipTitleHeadingIfH1 && startsWithH1(content));
+				&& !(kind === 'note' && this.settings.skipTitleHeadingIfH1 && startsWithH1(body));
 
 			let finalEncryptedData: string | undefined;
 			let encryptionKey: string | undefined;
@@ -210,25 +221,6 @@ export class ShareApiService {
 				error: error instanceof Error ? error.message : 'Unknown error',
 			};
 		}
-	}
-
-	/** Foldable properties block for the top of a shared note ('' when hidden or nothing is left to show). */
-	private propertiesBlock(content: string, lang: 'ko' | 'en'): string {
-		const s = this.settings;
-		if (s.propertiesView === 'hidden') return '';
-		const info = getFrontMatterInfo(content);
-		if (!info.exists) return '';
-		let frontmatter: unknown;
-		try {
-			frontmatter = parseYaml(info.frontmatter);
-		} catch {
-			return ''; // malformed YAML: share the note without the block
-		}
-		return renderPropertiesBlock(frontmatter, {
-			view: s.propertiesView || 'collapsed',
-			hiddenKeys: [s.shareField, s.linkField, s.encryptedField, s.expiresField, ...(s.hiddenProperties || '').split(',')],
-			lang,
-		});
 	}
 
 	/** Body HTML (+ optional description) for each shareable file type. */
@@ -603,16 +595,11 @@ export class ShareApiService {
 	 * Obsidian's own pipeline so tables, callouts, and embeds match the app.
 	 */
 	private async renderMarkdown(content: string, file: TFile, app: App): Promise<string> {
-		let text = content;
-		if (this.settings.removeFrontmatter) {
-			text = text.replace(/^---\n[\s\S]*?\n---\n?/, '');
-		}
-
 		const el = createDiv();
 		const component = new Component();
 		component.load();
 		try {
-			await MarkdownRenderer.render(app, text, el, file.path, component);
+			await MarkdownRenderer.render(app, content, el, file.path, component);
 			this.cleanupRenderedDom(el);
 			el.querySelectorAll('[data-callout]').forEach(node => {
 				const calloutType = node.getAttribute('data-callout');
@@ -664,7 +651,14 @@ export class ShareApiService {
 		const MAX_NODES = 42;
 
 		const mc = app.metadataCache;
-		const resolved: Record<string, Record<string, number>> = mc.resolvedLinks;
+		// resolvedLinks includes links from private YAML. Only take outgoing links
+		// and tags explicitly present in the body, never frontmatter metadata.
+		const bodyLinks = (path: string): string[] => {
+			const f = app.vault.getAbstractFileByPath(path);
+			if (!(f instanceof TFile)) return [];
+			return (mc.getFileCache(f)?.links ?? []).map(l => mc.getFirstLinkpathDest(l.link, path)?.path)
+				.filter((p): p is string => !!p);
+		};
 		const basename = (path: string) => (path.split('/').pop() || path).replace(/\.md$/, '');
 
 		const nodes: { id: string; label: string; type: 'note' | 'tag'; level: number }[] = [];
@@ -691,16 +685,18 @@ export class ShareApiService {
 			const f = app.vault.getAbstractFileByPath(path);
 			if (!(f instanceof TFile)) return [];
 			const cache = mc.getFileCache(f);
-			return cache ? (getAllTags(cache) || []).map(t => t.replace(/^#/, '')) : [];
+			return (cache?.tags ?? []).map(t => t.tag.replace(/^#/, ''));
 		};
 
 		const centerIdx = addNode(file.path, title, 'note', 0);
 
 		// level 1: outgoing links, backlinks, tags
-		const outgoing = Object.keys(resolved[file.path] || {});
+		const outgoing = bodyLinks(file.path);
 		const backlinks: string[] = [];
-		for (const src of Object.keys(resolved)) {
-			if (src !== file.path && resolved[src]?.[file.path]) backlinks.push(src);
+		if (!this.settings.removeBacklinks) {
+			for (const src of Object.keys(mc.resolvedLinks)) {
+				if (src !== file.path && mc.resolvedLinks[src]?.[file.path] && bodyLinks(src).includes(file.path)) backlinks.push(src);
+			}
 		}
 		const l1Notes = [...new Set([...outgoing, ...backlinks])].slice(0, MAX_L1);
 		for (const p of l1Notes) addEdge(centerIdx, addNode(p, basename(p), 'note', 1));
@@ -720,7 +716,8 @@ export class ShareApiService {
 		for (const p of l1Notes) {
 			const from = index.get(p);
 			if (from === undefined) continue;
-			for (const target of Object.keys(resolved[p] || {})) {
+			for (const target of bodyLinks(p)) {
+				if (this.settings.removeBacklinks && !index.has(target)) continue;
 				if (target === file.path) continue;
 				const existing = index.get(target);
 				addEdge(from, existing !== undefined ? existing : addNode(target, basename(target), 'note', 2));
@@ -740,18 +737,16 @@ export class ShareApiService {
 	}
 
 	private extractDescription(content: string): string {
-		const withoutFrontmatter = content.replace(/^---\n[\s\S]*?\n---\n?/, '');
-		const paragraphs = withoutFrontmatter.split('\n\n')
+		const paragraphs = content.split(/\r?\n\r?\n/)
 			.filter(p => p.trim() && !p.startsWith('#') && !p.startsWith('```'));
 		const desc = paragraphs.slice(0, 2).join(' ').replace(/\n/g, ' ').trim();
 		return desc.length > 200 ? desc.slice(0, 197) + '...' : desc;
 	}
 }
 
-/** True when the first non-blank line after the frontmatter is an H1 ("# Title"). */
+/** True when the first non-blank line of the body is an H1 ("# Title"). */
 export function startsWithH1(markdown: string): boolean {
-	const body = markdown.replace(/^---\n[\s\S]*?\n---\n?/, '');
-	const first = body.split('\n').find(line => line.trim().length > 0);
+	const first = markdown.split('\n').find(line => line.trim().length > 0);
 	return !!first && /^#[ \t]+\S/.test(first.trim());
 }
 

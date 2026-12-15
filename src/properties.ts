@@ -9,8 +9,6 @@ import { escapeAttr, escapeHtml } from './template';
  */
 export interface PropertiesOptions {
 	view: PropertiesView;
-	/** Property names left out (case-insensitive): CMDS Share's own fields + the user's list. */
-	hiddenKeys: string[];
 	lang: 'ko' | 'en';
 }
 
@@ -24,15 +22,33 @@ const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
  */
 const LOCAL_ONLY = /^(?:(?!https?:)[a-z][a-z0-9+.-]*:\/\/|file:|~[/\\]|\/(?:Users|home|Volumes|private|var|tmp)\/|[a-z]:[/\\])/i;
 
-export function renderPropertiesBlock(frontmatter: unknown, opts: PropertiesOptions): string {
-	if (opts.view === 'hidden' || !isPlainObject(frontmatter)) return '';
-	const hidden = new Set(opts.hiddenKeys.map(k => k.trim().toLowerCase()).filter(Boolean));
+/** One boundary for rendering, metadata, canvas embeds and downloadable Markdown. */
+export function splitNote(markdown: string): { body: string; yaml?: string } {
+	const text = markdown.replace(/^﻿/, '');
+	const start = /^---[ \t]*\r?\n/.exec(text);
+	if (!start) return { body: text };
+	const rest = text.slice(start[0].length);
+	const end = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(rest);
+	if (!end) throw new Error('Close the opening YAML block with --- before sharing.');
+	return { body: rest.slice(end.index + end[0].length), yaml: rest.slice(0, end.index) };
+}
 
-	const rows: string[] = [];
-	for (const key of Object.keys(frontmatter)) {
+export function publicProperties(frontmatter: unknown, hiddenKeys: string[]): Record<string, unknown> {
+	if (!isPlainObject(frontmatter)) return {};
+	const hidden = new Set(hiddenKeys.map(k => k.trim().toLowerCase()).filter(Boolean));
+	const entries: [string, unknown][] = [];
+	for (const [key, raw] of Object.entries(frontmatter)) {
 		if (hidden.has(key.toLowerCase())) continue;
-		const value = publicValue(frontmatter[key]);
-		if (value === undefined) continue;
+		const value = publicValue(raw);
+		if (value !== undefined) entries.push([key, value]);
+	}
+	return Object.fromEntries(entries);
+}
+
+export function renderPropertiesBlock(frontmatter: Record<string, unknown>, opts: PropertiesOptions): string {
+	if (opts.view === 'hidden') return '';
+	const rows: string[] = [];
+	for (const [key, value] of Object.entries(frontmatter)) {
 		const isTags = /^tags?$/i.test(key);
 		rows.push(
 			`<div class="cmds-prop"><div class="cmds-prop-key">${escapeHtml(key)}</div>`

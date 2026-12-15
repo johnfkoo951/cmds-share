@@ -228,7 +228,7 @@ export class CMDSShareSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Encryption mode')
-			.setDesc('When to encrypt shared notes')
+			.setDesc('Default for new shares. Updates keep existing protection unless you confirm a change.')
 			.addDropdown(dropdown => dropdown
 				.addOption('auto', 'Auto (based on frontmatter)')
 				.addOption('always', 'Always encrypt')
@@ -256,7 +256,7 @@ export class CMDSShareSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Remove backlinks')
-			.setDesc('Remove backlinks section from shared notes')
+			.setDesc('Remove backlinks and limit the graph to direct body links and tags.')
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.removeBacklinks)
 				.onChange(async (value) => {
@@ -266,7 +266,7 @@ export class CMDSShareSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Remove frontmatter')
-			.setDesc('Leave the YAML frontmatter out of the markdown readers can copy or download. The properties block on the page is set under Sharing → Properties.')
+			.setDesc('Omit YAML from the Markdown download. When off, only properties shown on the page are included.')
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.removeFrontmatter)
 				.onChange(async (value) => {

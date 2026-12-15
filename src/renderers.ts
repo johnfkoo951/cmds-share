@@ -1,5 +1,6 @@
 import { App, Component, MarkdownRenderer, Plugin, TFile, parseYaml, stringifyYaml } from 'obsidian';
 import * as obsidian from 'obsidian';
+import { splitNote } from './properties';
 import { ShareKind } from './types';
 
 /**
@@ -318,7 +319,7 @@ async function renderFileNode(
 		return;
 	}
 	if (kind === 'note') {
-		const md = (await app.vault.cachedRead(target)).replace(/^---\n[\s\S]*?\n---\n?/, '');
+		const md = splitNote(await app.vault.cachedRead(target)).body;
 		const body = el.createDiv({ cls: 'cv-body markdown-rendered' });
 		await MarkdownRenderer.render(app, md, body, target.path, component);
 		return;

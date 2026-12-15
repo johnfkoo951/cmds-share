@@ -3,11 +3,12 @@
 # CMDS Share
 Obsidian 노트를 웹페이지로 발행하고, 공유 전에 호스팅과 개인정보 범위를 선택합니다.
 
-**버전 2.4.0 | 커뮤니티 플러그인에서 설치할 수 있습니다.**
+**버전 2.5.7 | 커뮤니티 플러그인에서 설치할 수 있습니다.**
 
 Obsidian 1.7.2 이상 | 데스크톱과 모바일.
 
 ## 주요 활용
+- 재공유 때 암호화와 기존 만료 시각을 유지합니다. CMS의 **Needs attention**에서 확인이 필요한 기록을 검토하세요.
 - 명령 팔레트에서 노트를 발행/갱신하고 링크를 복사합니다.
 - 노트뿐 아니라 Excalidraw 드로잉, 캔버스(이동·확대 뷰어), Bases(평가된 표·카드)도 공유합니다. Base는 공개할 뷰를 고를 수 있고, 독자는 Obsidian처럼 내용에 맞춘 표를 보면서 줄바꿈 전환·열 너비 조절·행 펼치기를 할 수 있습니다.
 - 공유된 모든 파일(노트·Base·캔버스·드로잉)의 뷰 헤더에 지구본 버튼이 생겨 URL 확인과 열기·복사·재공유·공유 해제를 바로 할 수 있습니다.
@@ -22,7 +23,7 @@ Obsidian 1.7.2 이상 | 데스크톱과 모바일.
 ## 설치와 첫 사용
 **커뮤니티 설치:** 설정 → 커뮤니티 플러그인 → 탐색 → **CMDS Share** → 설치 → 활성화.
 
-**수동 설치:** [2.4.0 릴리스](https://github.com/johnfkoo951/cmds-share/releases/tag/2.4.0)의 `main.js`, `manifest.json`, `styles.css`를 `<vault>/.obsidian/plugins/cmds-share/`에 넣고 다시 로드한 뒤 활성화합니다. 기존 설정을 백업하고 다른 사용자의 `data.json`을 복사하지 않습니다.
+**수동 설치:** [최신 릴리스](https://github.com/johnfkoo951/cmds-share/releases/latest)의 `main.js`, `manifest.json`, `styles.css`를 `<vault>/.obsidian/plugins/cmds-share/`에 넣고 다시 로드한 뒤 활성화합니다. 기존 설정을 백업하고 다른 사용자의 `data.json`을 복사하지 않습니다.
 
 비민감 예제를 준비합니다. GitHub Pages의 **공개 저장소** 설정을 검토하고 연결을 시험한 뒤 **Share current note to web**를 실행합니다. Pages 빌드를 기다리고 로그아웃한 브라우저에서 페이지와 원문을 확인합니다.
 
@@ -38,7 +39,8 @@ GitHub Pages는 공개 저장소를 사용합니다. 암호화 노트도 이미�
 
 ## 개발
 ```sh
-npm install
+npm ci
+npm test
 npm run build
 ```
 로컬 개발용 플러그인 파일을 빌드합니다.

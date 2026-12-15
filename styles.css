@@ -3,6 +3,10 @@
 	padding: 1em;
 }
 
+.cmds-share-options-modal .setting-item[hidden] {
+	display: none;
+}
+
 .cmds-share-provider-info {
 	color: var(--text-muted);
 	font-size: 0.9em;
@@ -223,7 +227,7 @@
 .cmds-cms-status .cmds-cms-dot { width: 6px; height: 6px; flex-basis: 6px; background: var(--status-color); }
 .cmds-cms-status.is-live { --status-color: var(--cms-live); }
 .cmds-cms-status.is-expired, .cmds-cms-status.is-revoked { --status-color: var(--cms-bad); }
-.cmds-cms-status.is-draft { --status-color: var(--cms-warn); }
+.cmds-cms-status.is-draft, .cmds-cms-status.is-unknown { --status-color: var(--cms-warn); }
 
 .cmds-cms-card-path {
 	margin-top: 2px; font-size: 0.75em; color: var(--text-faint);

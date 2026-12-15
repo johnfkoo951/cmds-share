@@ -9,7 +9,9 @@ import {
 	SharedNote,
 	CMS_VIEW_TYPE,
 } from './types';
+import { splitNote } from './properties';
 import { ShareApiService } from './api';
+import { isStoredShare, shareDefaults } from './share-policy';
 import { RemoteNoteMeta } from './providers';
 import { CMDSShareSettingTab } from './settings';
 import { CMSView } from './cms';
@@ -21,7 +23,7 @@ import { ThemeSnapshotStore } from './theme-snapshot';
 
 interface SavedData {
 	settings?: Partial<CMDSShareSettings>;
-	sharedNotes?: Record<string, SharedNote>;
+	sharedNotes?: Record<string, unknown>;
 	providers?: unknown;
 }
 
@@ -29,14 +31,13 @@ export default class CMDSSharePlugin extends Plugin {
 	settings: CMDSShareSettings;
 	api: ShareApiService;
 	themeStore: ThemeSnapshotStore;
-	private sharedNotes: Map<string, SharedNote> = new Map();
+	private sharedNotes = new Map<string, SharedNote>();
+	readonly incompleteShares = new Map<string, unknown>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.themeStore = new ThemeSnapshotStore(this.app, this);
 		this.api = new ShareApiService(this.settings, this.themeStore);
-
-		await this.loadSharedNotes();
 
 		this.registerView(CMS_VIEW_TYPE, (leaf) => new CMSView(leaf, this));
 		registerBaseSnapshotView(this);
@@ -115,7 +116,15 @@ export default class CMDSSharePlugin extends Plugin {
 		// shares are keyed by path — follow renames/moves so links stay attached
 		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
 			const note = this.sharedNotes.get(oldPath);
-			if (!note || !(file instanceof TFile)) return;
+			if (!(file instanceof TFile)) return;
+			if (this.incompleteShares.has(file.path) || this.sharedNotes.has(file.path)) return;
+			if (this.incompleteShares.has(oldPath)) {
+				this.incompleteShares.set(file.path, this.incompleteShares.get(oldPath));
+				this.incompleteShares.delete(oldPath);
+				void this.saveSharedNotes();
+				return;
+			}
+			if (!note) return;
 			this.sharedNotes.delete(oldPath);
 			note.filePath = file.path;
 			this.sharedNotes.set(file.path, note);
@@ -159,6 +168,11 @@ export default class CMDSSharePlugin extends Plugin {
 
 	async loadSettings(): Promise<void> {
 		const data = (await this.loadData()) as SavedData | null;
+		// Load before any settings migration writes the combined data file.
+		for (const [path, value] of Object.entries(data?.sharedNotes ?? {})) {
+			if (isStoredShare(path, value)) this.sharedNotes.set(path, value);
+			else this.incompleteShares.set(path, value);
+		}
 		const saved: Partial<CMDSShareSettings> = data?.settings || (data as Partial<CMDSShareSettings> | null) || {};
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
 		// deep-merge provider configs so new default fields survive old data.json files
@@ -206,31 +220,37 @@ export default class CMDSSharePlugin extends Plugin {
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.saveData({
-			settings: this.settings,
-			sharedNotes: Object.fromEntries(this.sharedNotes),
-		});
+		await this.saveSharedNotes();
 		if (this.api) {
 			this.api.updateSettings(this.settings);
-		}
-	}
-
-	private async loadSharedNotes(): Promise<void> {
-		const data = (await this.loadData()) as SavedData | null;
-		if (data?.sharedNotes) {
-			this.sharedNotes = new Map(Object.entries(data.sharedNotes));
 		}
 	}
 
 	private async saveSharedNotes(): Promise<void> {
 		await this.saveData({
 			settings: this.settings,
-			sharedNotes: Object.fromEntries(this.sharedNotes),
+			sharedNotes: Object.fromEntries([...this.incompleteShares, ...this.sharedNotes]),
 		});
 	}
 
 	async shareNote(file: TFile): Promise<void> {
 		const existing = this.sharedNotes.get(file.path);
+		if (this.incompleteShares.has(file.path)) {
+			new Notice('Incomplete share record. Check the dashboard before sharing this file again.');
+			return;
+		}
+		const provider = this.api.getActiveProvider();
+		if (existing && (existing.provider !== this.settings.activeProvider || !provider
+			|| provider.getPublicUrl(`${existing.shortId}.html`) !== existing.url.split('#')[0])) {
+			new Notice('Switch back to the original publishing destination to update this link.');
+			return;
+		}
+		const remote = existing && provider?.list
+			? (await this.api.listRemoteNotes())?.find(r => r.shortId === existing.shortId) ?? null
+			: undefined;
+		const modified = file.stat.mtime;
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		const defaults = shareDefaults(this.settings, fm, existing, remote);
 		let baseViews: BaseViewChoice | undefined;
 		if (detectShareKind(file, this.app) === 'base') {
 			const names = await listBaseViews(this.app, file);
@@ -238,7 +258,7 @@ export default class CMDSSharePlugin extends Plugin {
 			const previous = existing?.baseViews?.filter(i => i < names.length);
 			baseViews = { names, selected: previous?.length ? previous : all };
 		}
-		const modal = new ShareOptionsModal(this.app, this.settings, baseViews);
+		const modal = new ShareOptionsModal(this.app, this.settings, defaults, !!existing, baseViews);
 		modal.open();
 		const response = await modal.getResponse();
 
@@ -247,15 +267,25 @@ export default class CMDSSharePlugin extends Plugin {
 		}
 
 		const content = await this.app.vault.read(file);
-		const title = this.extractTitle(file, content);
-
-		new Notice(`Sharing: ${title}...`);
+		if (modified !== file.stat.mtime || provider !== this.api.getActiveProvider() || existing !== this.sharedNotes.get(file.path)) {
+			new Notice('The file or sharing settings changed. Reopen the share window.');
+			return;
+		}
+		let title: string;
+		try { title = this.extractTitle(file, content); }
+		catch { new Notice('Check the YAML block before sharing.'); return; }
 
 		const reuseShortId = existing?.shortId;
-		const expiresAt = this.calculateExpiration(response.expiration);
+		const expiresAt = response.expiration === 'keep' ? defaults.expiresAt : this.calculateExpiration(response.expiration);
+		if (response.expiration && (!expiresAt || expiresAt <= Date.now())) {
+			new Notice('Choose a valid expiration before sharing.');
+			return;
+		}
 
+		new Notice(`Sharing: ${title}...`);
 		const result = await this.api.shareNote(file, content, title, this.app, reuseShortId, {
 			encrypted: response.encrypted,
+			confirmedPlaintext: defaults.encrypted && !response.encrypted,
 			expiresAt,
 			baseViews: response.baseViews,
 		});
@@ -285,14 +315,17 @@ export default class CMDSSharePlugin extends Plugin {
 		};
 
 		this.sharedNotes.set(file.path, sharedNote);
-		await this.saveSharedNotes();
-
-		await this.updateFrontmatter(file, sharedNote);
+		const failures: string[] = [];
+		try { await this.saveSharedNotes(); } catch { failures.push('share history'); }
+		try { await this.updateFrontmatter(file, sharedNote); } catch { failures.push('note properties'); }
 		refreshLinkFieldActions(this);
-
-		await navigator.clipboard.writeText(result.url || '');
+		try { await navigator.clipboard.writeText(sharedNote.url); } catch { failures.push('clipboard'); }
+		if (failures.length) {
+			new Notice(`Published, but could not update: ${failures.join(', ')}. Copy the new link from the dashboard before closing the app.`, 15000);
+			return;
+		}
 		// say when a share will die — silent expiry surprised us once already
-		const expiryNote = expiresAt ? ` · expires ${response.expiration}` : '';
+		const expiryNote = expiresAt ? ` · expires ${new Date(expiresAt).toLocaleString()}` : '';
 		// GitHub Pages rebuilds the site on every push — a fresh link 404s for ~1 min
 		const pagesNote = this.settings.activeProvider === 'github' ? ' · GitHub Pages is building, ~1 min' : '';
 		const shareUrl = result.url || '';
@@ -432,6 +465,7 @@ export default class CMDSSharePlugin extends Plugin {
 	}
 
 	async revokeSharedNote(note: SharedNote, revoked: boolean): Promise<boolean> {
+		if (note.provider !== this.settings.activeProvider) return false;
 		const success = await this.api.revokeNote(note.shortId, revoked);
 		if (success) {
 			note.revoked = revoked;
@@ -454,7 +488,7 @@ export default class CMDSSharePlugin extends Plugin {
 			case 'h1': {
 				// a drawing's markdown holds element text, not a document heading
 				if (kind !== 'note') break;
-				const h1Match = content.match(/^#\s+(.+)$/m);
+				const h1Match = splitNote(content).body.match(/^#\s+(.+)$/m);
 				if (h1Match) return h1Match[1].trim();
 				break;
 			}
@@ -581,10 +615,14 @@ export default class CMDSSharePlugin extends Plugin {
 			
 			if (note.encrypted) {
 				frontmatter[this.settings.encryptedField] = true;
+			} else {
+				delete frontmatter[this.settings.encryptedField];
 			}
 			
 			if (note.expiresAt) {
 				frontmatter[this.settings.expiresField] = new Date(note.expiresAt).toISOString();
+			} else {
+				delete frontmatter[this.settings.expiresField];
 			}
 		});
 	}
