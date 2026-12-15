@@ -1,17 +1,16 @@
 name: "Release Plugin"
 
 on:
+  pull_request:
   push:
     tags:
       - "*"
 
 jobs:
-  release:
+  verify:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,16 +21,52 @@ jobs:
           node-version: "20"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Regression tests
+        run: npm test
 
       - name: Build plugin
         run: npm run build
+
+      - name: Check release bundle and versions
+        run: |
+          node <<'NODE'
+          const { version, minAppVersion } = require('./manifest.json');
+          if (require('./package.json').version !== version || require('./versions.json')[version] !== minAppVersion) throw Error('Version mismatch');
+          if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== version) throw Error('Tag mismatch');
+          if (/createElement\(\s*['"]script['"]/.test(require('fs').readFileSync('main.js', 'utf8'))) throw Error('Dynamic script tag');
+          NODE
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: plugin
+          path: |
+            main.js
+            manifest.json
+            styles.css
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
 
       - name: Generate artifact attestations
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             main.js
+            manifest.json
             styles.css
 
       - name: Create GitHub Release
