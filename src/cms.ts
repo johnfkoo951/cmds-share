@@ -139,9 +139,9 @@ export class CMSView extends ItemView {
 			const reasons: string[] = [];
 			if (!file) reasons.push('source missing');
 			if (fm?.[settings.linkField] && fm[settings.linkField] !== note.url) reasons.push('link differs');
-			const flag = fm?.[settings.encryptedField];
+			const flag: unknown = fm?.[settings.encryptedField];
 			if (typeof flag === 'boolean' && flag !== note.encrypted) reasons.push('encryption differs');
-			const expiry = fm?.[settings.expiresField];
+			const expiry: unknown = fm?.[settings.expiresField];
 			if (typeof expiry === 'string' && Date.parse(expiry) !== note.expiresAt) reasons.push('expiration differs');
 			if (this.remote && note.provider === settings.activeProvider) {
 				const r = this.registry.get(note.shortId);

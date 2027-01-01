@@ -108,7 +108,7 @@ export class CmdspaceProvider implements ServerProvider {
 
 			return {
 				success: true,
-				url: response.json?.url || this.getPublicUrl(filename),
+				url: (response.json as { url?: string } | null)?.url || this.getPublicUrl(filename),
 				key: filename,
 			};
 		} catch (error) {
@@ -370,7 +370,7 @@ export class GitHubProvider implements ServerProvider {
 				created = true;
 				branch = (mk.json as { default_branch?: string }).default_branch || branch;
 				// GitHub needs a beat before the new branch accepts content writes
-				await new Promise(r => setTimeout(r, 1500));
+				await new Promise(r => window.setTimeout(r, 1500));
 			} else if (probe.status !== 200) {
 				return { success: false, message: `Cannot access ${full} (${probe.status})` };
 			} else if ((probe.json as { private?: boolean }).private) {
@@ -444,7 +444,7 @@ export class GitHubProvider implements ServerProvider {
 		const url = `https://api.github.com/repos/${owner}/${repo}/pages/builds/latest`;
 		const deadline = Date.now() + timeoutMs;
 		while (Date.now() < deadline) {
-			await new Promise(r => setTimeout(r, 5000));
+			await new Promise(r => window.setTimeout(r, 5000));
 			try {
 				const res = await requestUrl({ url, headers: this.ghHeaders(), throw: false });
 				if (res.status !== 200) continue;
@@ -470,7 +470,7 @@ export class GitHubProvider implements ServerProvider {
 			const body: Record<string, string> = {
 				message: `Update ${filename}`,
 				// byte-wise base64 — btoa(content) throws on non-Latin1 (Korean) text
-				content: this.arrayBufferToBase64(new TextEncoder().encode(content).buffer as ArrayBuffer),
+				content: this.arrayBufferToBase64(new TextEncoder().encode(content).buffer),
 				branch: this.config.branch,
 			};
 

@@ -24,7 +24,7 @@ const LOCAL_ONLY = /^(?:(?!https?:)[a-z][a-z0-9+.-]*:\/\/|file:|~[/\\]|\/(?:User
 
 /** One boundary for rendering, metadata, canvas embeds and downloadable Markdown. */
 export function splitNote(markdown: string): { body: string; yaml?: string } {
-	const text = markdown.replace(/^﻿/, '');
+	const text = markdown.replace(/^\uFEFF/, '');
 	const start = /^---[ \t]*\r?\n/.exec(text);
 	if (!start) return { body: text };
 	const rest = text.slice(start[0].length);
