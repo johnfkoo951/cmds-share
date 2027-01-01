@@ -63,7 +63,7 @@ export async function renderExcalidraw(file: TFile): Promise<HTMLElement> {
 		const width = parseFloat(svg.getAttribute('width') || '0');
 		svg.removeAttribute('width');
 		svg.removeAttribute('height');
-		if (width) svg.setCssProps({ 'max-width': `${Math.ceil(width)}px` });
+		if (width) svg.setCssProps({ '--drawing-width': `${Math.ceil(width)}px` });
 		svg.setAttribute('role', 'img');
 		svg.setAttribute('aria-label', displayBasename(file));
 

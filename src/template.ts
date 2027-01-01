@@ -620,7 +620,7 @@ body.cmds-layout-wide main { padding-top: 3.5rem; }
 /* ── Excalidraw ── */
 .cmds-excalidraw { margin: 0; }
 .cmds-excalidraw.cmds-excalidraw > svg {
-	display: block; width: 100%; height: auto; margin: 0 auto;
+	display: block; width: 100%; max-width: var(--drawing-width, 100%); height: auto; margin: 0 auto;
 	border-radius: 14px; border: 1px solid var(--border);
 	box-shadow: 0 1px 2px rgba(0,0,0,0.05), 0 12px 32px rgba(0,0,0,0.10);
 }

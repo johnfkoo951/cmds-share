@@ -134,8 +134,10 @@ function injectAll(plugin: CMDSSharePlugin): void {
 	const field = plugin.settings.linkField;
 	for (const leaf of plugin.app.workspace.getLeavesOfType('markdown')) {
 		const view = leaf.view;
-		if (!(view instanceof MarkdownView) || !view.file) continue;
-		const note = plugin.getSharedNote(view.file.path);
+		if (!(view instanceof MarkdownView)) continue;
+		const { file } = view;
+		if (!file) continue;
+		const note = plugin.getSharedNote(file.path);
 		view.containerEl
 			.querySelectorAll<HTMLElement>(`div.metadata-property[data-property-key="${CSS.escape(field)}"]`)
 			.forEach(row => {
@@ -147,7 +149,7 @@ function injectAll(plugin: CMDSSharePlugin): void {
 				row.addClass(OWNED_ROW_CLS);
 				const valueEl = row.querySelector<HTMLElement>('div.metadata-property-value');
 				if (!valueEl || valueEl.querySelector(`.${ACTIONS_CLS}`)) return;
-				buildActions(plugin, view.file as TFile, valueEl);
+				buildActions(plugin, file, valueEl);
 			});
 	}
 }

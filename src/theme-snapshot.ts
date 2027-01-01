@@ -1,5 +1,4 @@
 import { App, normalizePath } from 'obsidian';
-import type { Plugin } from 'obsidian';
 import { CMDSShareSettings, ThemePalette, ThemeSnapshot, ThemeVars } from './types';
 import { sha1 } from './crypto';
 import { PALETTES } from './template';
@@ -43,10 +42,17 @@ export interface CapturedTheme {
 	css: string;
 }
 
+/** The part of the plugin a snapshot needs. */
+export interface SnapshotHost {
+	manifest: { dir?: string };
+	settings: CMDSShareSettings;
+	saveSettings(): Promise<void>;
+}
+
 export class ThemeSnapshotStore {
 	constructor(
 		private app: App,
-		private plugin: Plugin & { settings: CMDSShareSettings; saveSettings(): Promise<void> }
+		private plugin: SnapshotHost
 	) {}
 
 	get meta(): ThemeSnapshot | null {
