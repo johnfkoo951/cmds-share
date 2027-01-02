@@ -3,7 +3,7 @@
 # CMDS Share
 Publish an Obsidian note as a web page, with hosting and privacy choices you can explain before sharing.
 
-**Version 2.5.7 | Available in Community Plugins.**
+**Version 2.5.8 | Available in Community Plugins.**
 
 Obsidian 1.7.2+ | Desktop and mobile.
 

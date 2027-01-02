@@ -2,7 +2,7 @@
 Publish a note as a readable web page, then manage it according to the capabilities of the host you chose.
 
 ## Status and prerequisites
-This guide covers **2.5.7**. Manual installation requires `main.js`, `manifest.json`, and `styles.css`.
+This guide covers **2.5.8**. Manual installation requires `main.js`, `manifest.json`, and `styles.css`.
 - Obsidian **1.7.2+**. The manifest allows desktop and mobile; this documentation pass did not run a mobile acceptance test.
 - Internet access and an account/token for your selected host. The default is **GitHub Pages**, not the managed CMDSPACE server.
 - Permission to publish the note, its original Markdown, images, metadata, and theme assets. Prepare a separate non-sensitive example first.
