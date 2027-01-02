@@ -42,29 +42,26 @@
 	color: var(--text-muted);
 }
 
-.cmds-share-provider-settings {
-	margin-top: 8px;
-	padding: 12px;
-	background: var(--background-secondary);
-	border-radius: 8px;
-}
-
-.cmds-share-provider-settings h4 {
-	margin-top: 0;
-	margin-bottom: 8px;
-}
-
 .cmds-share-provider-info { margin-bottom: 12px; }
 .cmds-share-provider-info ol { margin: 4px 0 0; padding-left: 20px; }
-.cmds-share-footer-rule { margin: 24px 0; border: none; border-top: 1px solid var(--background-modifier-border); }
+.cmds-share-note .setting-item-control { display: none; }
+.cmds-share-note .setting-item-info { margin-inline-end: 0; }
+.cmds-share-note .cmds-share-provider-info { margin-bottom: 0; }
+.cmds-share-note .cmds-share-provider-info :is(p, ol) { margin: 0 0 8px; }
+.cmds-share-note .cmds-share-provider-info p:last-child { margin-bottom: 0; }
 .cmds-share-footer { text-align: center; color: var(--text-muted); font-size: 12px; }
 .cmds-share-footer-version { margin-bottom: 8px; }
 
-/* ═══ CMS dashboard ═══ */
+/* off-screen room where a base is laid out before it is shared */
+.cmds-share-stage { position: fixed; left: -100000px; top: 0; width: 1200px; height: 800px; overflow: hidden; }
+.cmds-share-probe { position: absolute; visibility: hidden; }
 
+/* ═══ CMS dashboard ═══
+   Doubled class names outrank Obsidian's own button and input rules, theme and mobile ones included. */
+
+.workspace-leaf-content .cmds-share-cms.cmds-share-cms { padding: 18px 16px 32px; }
 .cmds-share-cms {
 	container-type: inline-size;
-	padding: 18px 16px 32px !important;
 	--cms-radius: 12px;
 	--cms-gap: 10px;
 	--cms-live: var(--color-green);
@@ -103,10 +100,10 @@
 .cmds-cms-provider.is-off .cmds-cms-dot { background: var(--cms-warn); }
 .cmds-cms-header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
+.cmds-share-cms .cmds-cms-icon-btn.cmds-cms-icon-btn { display: grid; padding: 0; box-shadow: none; }
 .cmds-cms-icon-btn {
-	width: 30px; height: 30px; padding: 0 !important;
-	display: grid !important; place-items: center;
-	border-radius: 8px; background: transparent; box-shadow: none !important;
+	width: 30px; height: 30px; place-items: center;
+	border-radius: 8px; background: transparent;
 	color: var(--text-muted); cursor: pointer;
 }
 .cmds-cms-icon-btn:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
@@ -155,24 +152,26 @@
 	position: absolute; left: 10px; display: flex; color: var(--text-faint); pointer-events: none;
 }
 .cmds-cms-search-icon svg { width: 14px; height: 14px; }
-.cmds-cms-search input {
-	width: 100%; height: 32px; padding-left: 32px !important; border-radius: 8px !important;
-}
-.cmds-cms-sort { height: 32px; max-width: 46%; border-radius: 8px !important; font-size: 0.85em; }
+.cmds-cms-search input { width: 100%; height: 32px; }
+.cmds-share-cms .cmds-cms-search.cmds-cms-search input { padding-left: 32px; border-radius: 8px; }
+.cmds-cms-sort { height: 32px; max-width: 46%; font-size: 0.85em; }
+.cmds-share-cms .cmds-cms-sort.cmds-cms-sort { border-radius: 8px; }
 
 .cmds-cms-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .cmds-cms-chip {
 	display: inline-flex; align-items: center; gap: 6px;
-	height: 26px; padding: 0 10px !important; border-radius: 999px !important;
+	height: 26px;
 	font-size: 0.8em; font-weight: 600; cursor: pointer;
-	background: transparent !important; box-shadow: none !important;
-	border: 1px solid var(--cms-line) !important; color: var(--text-muted);
+	color: var(--text-muted);
 }
-.cmds-cms-chip:hover { color: var(--text-normal); border-color: var(--text-faint) !important; }
-.cmds-cms-chip.is-active {
-	color: var(--text-on-accent); background: var(--interactive-accent) !important;
-	border-color: var(--interactive-accent) !important;
+.cmds-share-cms .cmds-cms-chip.cmds-cms-chip {
+	padding: 0 10px; border: 1px solid var(--cms-line); border-radius: 999px;
+	background: transparent; box-shadow: none;
 }
+.cmds-cms-chip:hover { color: var(--text-normal); }
+.cmds-share-cms .cmds-cms-chip.cmds-cms-chip:hover { border-color: var(--text-faint); }
+.cmds-cms-chip.is-active { color: var(--text-on-accent); }
+.cmds-share-cms .cmds-cms-chip.cmds-cms-chip.is-active { background: var(--interactive-accent); border-color: var(--interactive-accent); }
 .cmds-cms-chip-count {
 	font-size: 0.85em; font-variant-numeric: tabular-nums; opacity: 0.75;
 }
@@ -213,10 +212,10 @@
 .cmds-cms-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cmds-cms-card-title {
 	flex: 1; min-width: 0; font-weight: 650; font-size: 0.95em; line-height: 1.35;
-	color: var(--text-normal) !important; text-decoration: none !important;
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.cmds-cms-card-title:hover { color: var(--interactive-accent) !important; }
+.cmds-share-cms .cmds-cms-card-title.cmds-cms-card-title { color: var(--text-normal); text-decoration: none; }
+.cmds-share-cms .cmds-cms-card-title.cmds-cms-card-title:hover { color: var(--interactive-accent); }
 .cmds-cms-status {
 	flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;
 	font-size: 0.7em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;

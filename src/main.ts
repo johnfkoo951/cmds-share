@@ -388,8 +388,10 @@ export default class CMDSSharePlugin extends Plugin {
 			return;
 		}
 
-		navigator.clipboard.writeText(note.url);
-		new Notice('Share link copied to clipboard');
+		navigator.clipboard.writeText(note.url).then(
+			() => new Notice('Share link copied to clipboard'),
+			() => new Notice('Could not copy the share link'),
+		);
 	}
 
 	private browseSharedNotes(): void {
@@ -402,7 +404,7 @@ export default class CMDSSharePlugin extends Plugin {
 		const modal = new SharedNotesModal(this.app, notes, (note) => {
 			const file = this.app.vault.getAbstractFileByPath(note.filePath);
 			if (file instanceof TFile) {
-				this.app.workspace.getLeaf().openFile(file);
+				void this.app.workspace.getLeaf().openFile(file);
 			}
 		});
 		modal.open();
@@ -493,8 +495,8 @@ export default class CMDSSharePlugin extends Plugin {
 				break;
 			}
 			case 'alias': {
-				const aliases = fm?.aliases ?? fm?.alias;
-				const first = Array.isArray(aliases) ? aliases[0] : aliases;
+				const aliases: unknown = fm?.aliases ?? fm?.alias;
+				const first: unknown = Array.isArray(aliases) ? aliases[0] : aliases;
 				if (first && typeof first === 'string' && first.trim()) return first.trim();
 				break;
 			}
@@ -529,9 +531,9 @@ export default class CMDSSharePlugin extends Plugin {
 	private async onShareFieldChanged(file: TFile): Promise<void> {
 		const note = this.sharedNotes.get(file.path);
 		if (!note || this.shareFieldBusy.has(file.path)) return;
-		const value = this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.shareField];
+		const value: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.shareField];
 		// only an explicit true/false is a decision — a missing field is not
-		if (value !== true && value !== false) return;
+		if (typeof value !== 'boolean') return;
 		if (value === !note.revoked) return; // already in that state
 		await this.setShareState(file, value);
 	}
@@ -589,7 +591,7 @@ export default class CMDSSharePlugin extends Plugin {
 
 	private async setShareField(file: TFile, value: boolean): Promise<void> {
 		if (!this.hasFrontmatter(file)) return;
-		const current = this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.shareField];
+		const current: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[this.settings.shareField];
 		if (current === value) return;
 		await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 			frontmatter[this.settings.shareField] = value;

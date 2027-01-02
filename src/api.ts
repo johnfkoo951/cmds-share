@@ -319,7 +319,7 @@ export class ShareApiService {
 
 		if (replacements.size === 0) return html;
 
-		return html.replace(imgRegex, (full, src) => {
+		return html.replace(imgRegex, (full: string, src: string) => {
 			const replaced = replacements.get(src);
 			return replaced ? full.replace(src, replaced) : full;
 		});
@@ -367,7 +367,7 @@ export class ShareApiService {
 			let path = decodeURIComponent(localMatch[1].replace(/[?#].*$/, ''));
 			if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1); // windows drive
 			const nodeRequire = (window as unknown as {
-				require?: (m: string) => { readFileSync(p: string): Uint8Array; existsSync(p: string): boolean; readdirSync(p: string): string[] };
+				require?: (m: string) => { readFileSync(p: string): Uint8Array<ArrayBuffer>; existsSync(p: string): boolean; readdirSync(p: string): string[] };
 			}).require;
 			if (!nodeRequire) return null; // mobile: no filesystem access
 			const fs = nodeRequire('fs');
@@ -584,7 +584,7 @@ export class ShareApiService {
 		if (this.settings.encryptionMode === 'never') return false;
 
 		const fm = app.metadataCache.getFileCache(file)?.frontmatter;
-		const flag = fm?.[this.settings.encryptedField];
+		const flag: unknown = fm?.[this.settings.encryptedField];
 		if (flag === true) return true;
 		if (flag === false) return false;
 		return false;
@@ -643,7 +643,7 @@ export class ShareApiService {
 				return PALETTES.cmds;
 			}
 		}
-		return PALETTES[theme as keyof typeof PALETTES] || PALETTES.cmds;
+		return PALETTES[theme] || PALETTES.cmds;
 	}
 
 	private collectGraphData(file: TFile, title: string, app: App): NoteGraphData | undefined {
@@ -834,10 +834,10 @@ function splitLineIntoCells(line: Node[]): CellNodes[] {
 		for (let i = 0; i < text.length; i++) {
 			const ch = text[i];
 			if (ch === '\\' && text[i + 1] === '|') { buf += '|'; i++; continue; }
-			if (ch === '|') { if (buf) push(document.createTextNode(buf)); buf = ''; cells.push([]); continue; }
+			if (ch === '|') { if (buf) push(activeDocument.createTextNode(buf)); buf = ''; cells.push([]); continue; }
 			buf += ch;
 		}
-		if (buf) push(document.createTextNode(buf));
+		if (buf) push(activeDocument.createTextNode(buf));
 	}
 	// trim whitespace-only edge text and drop the empty cells produced by the
 	// leading/trailing pipes of `| a | b |`
@@ -867,7 +867,7 @@ function rescueRawTables(root: HTMLElement): void {
 		if (!/^\s*\|/.test(p.textContent || '')) return;
 		const lines: Node[][] = [[]];
 		p.childNodes.forEach(n => {
-			if (n instanceof HTMLBRElement) lines.push([]);
+			if (n.nodeName === 'BR') lines.push([]);
 			else lines[lines.length - 1].push(n);
 		});
 		const rows = lines.filter(l => lineText(l).length > 0);

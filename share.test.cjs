@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildSync } = require('esbuild');
-const yaml = require('js-yaml');
+const yaml = require('yaml');
 
 // Run the actual TypeScript and template, substituting only Obsidian's runtime APIs.
 const bundle = buildSync({
@@ -19,7 +19,7 @@ const bundle = buildSync({
 class Stub {}
 class TFile {}
 const obsidian = { Plugin: Stub, ItemView: Stub, PluginSettingTab: Stub, Modal: Stub, FuzzySuggestModal: Stub,
-	TFile, Notice: Stub, parseYaml: yaml.load, stringifyYaml: yaml.dump };
+	TFile, Notice: Stub, parseYaml: yaml.parse, stringifyYaml: yaml.stringify };
 const loaded = { exports: {} };
 new Function('module', 'exports', 'require', bundle)(loaded, loaded.exports, id => id === 'obsidian' ? obsidian : require(id));
 const { Plugin, ShareApiService, ShareOptionsModal, DEFAULT_SETTINGS: settings, splitNote, shareDefaults, protectionWarning } = loaded.exports;

@@ -63,10 +63,7 @@ export async function renderExcalidraw(file: TFile): Promise<HTMLElement> {
 		const width = parseFloat(svg.getAttribute('width') || '0');
 		svg.removeAttribute('width');
 		svg.removeAttribute('height');
-		svg.setCssStyles({
-			maxWidth: width ? `${Math.ceil(width)}px` : '',
-			width: '100%', height: 'auto', display: 'block', margin: '0 auto',
-		});
+		if (width) svg.setCssProps({ '--drawing-width': `${Math.ceil(width)}px` });
 		svg.setAttribute('role', 'img');
 		svg.setAttribute('aria-label', displayBasename(file));
 
@@ -152,7 +149,7 @@ export async function renderCanvas(
 ): Promise<{ el: HTMLElement; description: string }> {
 	let data: { nodes?: CanvasNode[]; edges?: CanvasEdge[] };
 	try {
-		data = JSON.parse(await app.vault.read(file) || '{}');
+		data = JSON.parse(await app.vault.read(file) || '{}') as typeof data;
 	} catch {
 		throw new Error('This canvas file is not valid JSON');
 	}
@@ -196,7 +193,7 @@ export async function renderCanvas(
 	}
 
 	const svgNS = 'http://www.w3.org/2000/svg';
-	const svg = document.createElementNS(svgNS, 'svg');
+	const svg = activeDocument.createElementNS(svgNS, 'svg');
 	svg.setAttribute('class', 'cv-edges');
 	svg.setAttribute('width', String(W));
 	svg.setAttribute('height', String(H));
@@ -219,19 +216,19 @@ export async function renderCanvas(
 		const c2 = { x: p2.x + NORMALS[toSide].x * k, y: p2.y + NORMALS[toSide].y * k };
 
 		const color = canvasColor(e.color);
-		const g = document.createElementNS(svgNS, 'g');
+		const g = activeDocument.createElementNS(svgNS, 'g');
 		g.setAttribute('class', 'cv-edge');
 		if (color) g.setCssProps({ '--edge-color': color });
-		const path = document.createElementNS(svgNS, 'path');
+		const path = activeDocument.createElementNS(svgNS, 'path');
 		path.setAttribute('d', `M${p1.x},${p1.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`);
 		g.appendChild(path);
 		if ((e.toEnd || 'arrow') === 'arrow') {
-			const head = document.createElementNS(svgNS, 'polygon');
+			const head = activeDocument.createElementNS(svgNS, 'polygon');
 			head.setAttribute('points', arrowHead(p2, c2));
 			g.appendChild(head);
 		}
 		if (e.fromEnd === 'arrow') {
-			const head = document.createElementNS(svgNS, 'polygon');
+			const head = activeDocument.createElementNS(svgNS, 'polygon');
 			head.setAttribute('points', arrowHead(p1, c1));
 			g.appendChild(head);
 		}
@@ -368,10 +365,11 @@ export function registerBaseSnapshotView(plugin: Plugin): void {
 
 		onDataUpdated(): void {
 			const token = this.config.get('cmdsShareToken');
+			const origType = this.config.get('cmdsShareOrigType');
 			const snapshot = buildBaseSnapshot(
 				this.config,
 				this.data,
-				String(this.config.get('cmdsShareOrigType') || 'table'),
+				typeof origType === 'string' && origType ? origType : 'table',
 				api.RenderContext ? new api.RenderContext() : {}
 			);
 			const resolve = typeof token === 'string' ? pendingSnapshots.get(token) : undefined;
@@ -418,7 +416,7 @@ function renderValue(cell: HTMLElement, value: BaseValue | null, ctx: unknown): 
  * note is private, so there is nothing to link to on the web anyway.
  */
 function humanizeWikilinks(root: HTMLElement): void {
-	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	const walker = activeDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	const targets: Text[] = [];
 	while (walker.nextNode()) {
 		const node = walker.currentNode as Text;
@@ -426,17 +424,17 @@ function humanizeWikilinks(root: HTMLElement): void {
 	}
 	for (const node of targets) {
 		const text = node.textContent || '';
-		const frag = document.createDocumentFragment();
+		const frag = createFragment();
 		let last = 0;
 		for (const m of text.matchAll(WIKILINK_RE)) {
 			const at = m.index ?? 0;
-			if (at > last) frag.appendChild(document.createTextNode(text.slice(last, at)));
+			if (at > last) frag.appendChild(activeDocument.createTextNode(text.slice(last, at)));
 			const label = (m[2] || (m[1] || '').split('/').pop() || '').trim();
 			if (label) frag.appendChild(createSpan({ cls: 'internal-link', text: label }));
 			last = at + m[0].length;
 		}
 		if (last === 0) continue;
-		if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+		if (last < text.length) frag.appendChild(activeDocument.createTextNode(text.slice(last)));
 		node.replaceWith(frag);
 	}
 }
@@ -530,12 +528,20 @@ function buildBaseSnapshot(
 	return root;
 }
 
+/** A view's name as text. YAML reads an unquoted `name: 2026` as a number. */
+function viewLabel(view: { name?: unknown; type?: unknown } | null | undefined, fallback: string): string {
+	for (const value of [view?.name, view?.type]) {
+		if (value && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) return String(value);
+	}
+	return fallback;
+}
+
 /** View names of a .base file, in file order (for the share dialog's view picker). */
 export async function listBaseViews(app: App, file: TFile): Promise<string[]> {
 	try {
 		const config = (parseYaml(await app.vault.read(file) || '{}') || {}) as { views?: { name?: unknown; type?: unknown }[] };
 		const views = Array.isArray(config.views) ? config.views : [];
-		return views.map((v, i) => String(v?.name || v?.type || `View ${i + 1}`));
+		return views.map((v, i) => viewLabel(v, `View ${i + 1}`));
 	} catch {
 		return [];
 	}
@@ -564,8 +570,7 @@ export async function renderBase(
 
 	const out = createDiv({ cls: 'cmds-base' });
 	// Bases lays views out only when attached — render off-screen, then detach
-	const stage = document.body.createDiv();
-	stage.setCssStyles({ position: 'fixed', left: '-100000px', top: '0', width: '1200px', height: '800px', overflow: 'hidden' });
+	const stage = activeDocument.body.createDiv({ cls: 'cmds-share-stage' });
 
 	let total = 0;
 	try {
@@ -586,7 +591,7 @@ export async function renderBase(
 			const el = await snapshot;
 
 			const section = out.createEl('section', { cls: 'cmds-base-section' });
-			if (views.length > 1) section.createEl('h2', { cls: 'cmds-base-view-name', text: String(view.name || view.type || 'View') });
+			if (views.length > 1) section.createEl('h2', { cls: 'cmds-base-view-name', text: viewLabel(view, 'View') });
 			section.appendChild(el);
 			total += parseInt(el.querySelector('.cmds-base-count')?.textContent || '0', 10) || 0;
 		}

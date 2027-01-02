@@ -68,7 +68,7 @@ export function generateShortId(length = 8): string {
 // Internal Helpers
 // ============================================================================
 
-function indexToIv(index: number): Uint8Array {
+function indexToIv(index: number): Uint8Array<ArrayBuffer> {
 	const iv = new Uint8Array(12);
 	new DataView(iv.buffer).setUint32(0, index, true);
 	return iv;

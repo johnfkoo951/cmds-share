@@ -1,5 +1,4 @@
 import { App, normalizePath } from 'obsidian';
-import type { Plugin } from 'obsidian';
 import { CMDSShareSettings, ThemePalette, ThemeSnapshot, ThemeVars } from './types';
 import { sha1 } from './crypto';
 import { PALETTES } from './template';
@@ -43,10 +42,17 @@ export interface CapturedTheme {
 	css: string;
 }
 
+/** The part of the plugin a snapshot needs. */
+export interface SnapshotHost {
+	manifest: { dir?: string };
+	settings: CMDSShareSettings;
+	saveSettings(): Promise<void>;
+}
+
 export class ThemeSnapshotStore {
 	constructor(
 		private app: App,
-		private plugin: Plugin & { settings: CMDSShareSettings; saveSettings(): Promise<void> }
+		private plugin: SnapshotHost
 	) {}
 
 	get meta(): ThemeSnapshot | null {
@@ -121,8 +127,8 @@ function collectThemeCss(app: App): string {
 		if (el.sheet) sheets.push(el.sheet);
 	}
 	// Style Settings writes the user's theme options into its own <style>
-	const styleSettings = doc.getElementById('css-settings-manager');
-	if (styleSettings instanceof HTMLStyleElement && styleSettings.sheet) sheets.push(styleSettings.sheet);
+	const styleSettings = doc.querySelector<HTMLStyleElement>('style#css-settings-manager');
+	if (styleSettings?.sheet) sheets.push(styleSettings.sheet);
 
 	const out: string[] = [];
 	for (const sheet of sheets) {
@@ -212,8 +218,7 @@ function readVars(el: Element): Record<string, string> {
 /** Best-effort read of the NON-active mode via a probe carrying the theme class.
  * Themes that scope vars to body.theme-* defeat this — callers must sanity-check. */
 function probeThemeVars(mode: 'theme-light' | 'theme-dark'): Record<string, string> {
-	const probe = activeDocument.body.createDiv({ cls: mode });
-	probe.setCssStyles({ position: 'absolute', visibility: 'hidden' });
+	const probe = activeDocument.body.createDiv({ cls: [mode, 'cmds-share-probe'] });
 	try {
 		return readVars(probe);
 	} finally {
